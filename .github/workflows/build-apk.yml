@@ -1,7 +1,6 @@
-
 name: Build APK LLM offline
-
-on: workflow_dispatch
+on:
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -9,11 +8,9 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-
     defaults:
       run:
         working-directory: messenger-llm
-
     strategy:
       fail-fast: false
       matrix:
@@ -65,5 +62,4 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk messenger-${{ matrix.tag }}.apk
           ls -la messenger-${{ matrix.tag }}.apk
           gh release create "apk-${{ matrix.tag }}-${{ github.run_number }}" messenger-${{ matrix.tag }}.apk --title "Messenger ${{ matrix.tag }} #${{ github.run_number }}" --notes "APK offline dengan LLM"
-```
 
