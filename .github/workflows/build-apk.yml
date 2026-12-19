@@ -1,0 +1,45 @@
+name: Build APK LLM offline
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - tag: v7a
+            abi: armeabi-v7a
+            url: https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf
+          - tag: arm64
+            abi: arm64-v8a
+            url: https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: 17}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: "8.9"}
+      - name: Build llama-server (NDK)
+        run: |
+          NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          for t in b4400 b4401 b4399 b4402; do git clone --depth 1 --branch $t https://github.com/ggml-org/llama.cpp && break; done
+          cmake -S llama.cpp -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake -DANDROID_ABI=${{ matrix.abi }} -DANDROID_PLATFORM=android-24 -DANDROID_STL=c++_static -DANDROID_ARM_NEON=ON -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_LLAMAFILE=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=ON
+          cmake --build build --target llama-server -j$(nproc)
+          mkdir -p app/src/main/jniLibs/${{ matrix.abi }}
+          cp build/bin/llama-server app/src/main/jniLibs/${{ matrix.abi }}/libllama_server.so
+          $NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip app/src/main/jniLibs/${{ matrix.abi }}/libllama_server.so || true
+      - name: Download model
+        run: |
+          mkdir -p app/src/main/assets
+          curl -L --fail --retry 3 -o app/src/main/assets/model.gguf "${{ matrix.url }}"
+          ls -la app/src/main/assets
+      - run: gradle assembleDebug --no-daemon
+      - name: Upload to Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk messenger-${{ matrix.tag }}.apk
+          ls -la messenger-${{ matrix.tag }}.apk
+          gh release create "apk-${{ matrix.tag }}-${{ github.run_number }}" messenger-${{ matrix.tag }}.apk --title "Messenger ${{ matrix.tag }} #${{ github.run_number }}" --notes "APK offline dengan LLM"
