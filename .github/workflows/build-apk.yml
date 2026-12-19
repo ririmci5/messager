@@ -1,4 +1,4 @@
-```yaml
+
 name: Build APK LLM offline
 
 on: workflow_dispatch
